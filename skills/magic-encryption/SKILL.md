@@ -1,13 +1,13 @@
 ---
 name: magic-encryption
-description: "Encrypt and decrypt strings in a Magic app with the Crypt facade, an APP_KEY or a Vault-backed device key."
+description: "Encrypt and decrypt strings in a Magic app with the Crypt facade, an APP_KEY or a Vault-backed device key, and seal a message to a public key with SealedBox (HPKE)."
 version: 1.0.3
-when_to_use: "Use when code imports package:magic_encryption or touches Crypt, EncryptionServiceProvider, MagicEncrypter, APP_KEY or key:generate."
+when_to_use: "Use when code imports package:magic_encryption or touches Crypt, EncryptionServiceProvider, MagicEncrypter, SealedBox, SealedBoxKeyPair, APP_KEY or key:generate."
 ---
 
 # magic_encryption
 
-AES-256-CBC for a Magic app. The `Crypt` facade encrypts a `String` with the configured `app.key` (`encrypt`, `decrypt`, synchronous) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`, async). `EncryptionServiceProvider` binds the cipher; `key:generate` writes `APP_KEY`. The payload is `base64(iv):base64(ciphertext)`, carries no MAC and is not Laravel's format.
+AES-256-CBC for a Magic app. The `Crypt` facade encrypts a `String` with the configured `app.key` (`encrypt`, `decrypt`, synchronous) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`, async). `EncryptionServiceProvider` binds the cipher; `key:generate` writes `APP_KEY`. The payload is `base64(iv):base64(ciphertext)`, carries no MAC and is not Laravel's format. `SealedBox` is separate from all of that: it opens a message that another device or a browser sealed to a public key.
 
 This skill covers `magic_encryption` only. The Magic framework itself (container, facades, `Vault`, config) is the `magic-framework` skill.
 
@@ -39,6 +39,18 @@ Requires Dart >=3.13, Flutter >=3.47 and `magic` ^1.0.0. The installer registers
 4. `generateDeviceKey()` and `clearDeviceKey()` orphan everything encrypted under the old device key. The key is lost when its secure storage entry is removed (on Android also by an uninstall; on iOS the Keychain item can survive a reinstall), so keep only data you can recreate.
 5. A `Crypt.encrypt` payload and a device-key payload do not open each other's: keep a value with the mode that wrote it.
 
+## SealedBox rules
+
+HPKE (RFC 9180) base mode, single-shot, one suite: DHKEM(P-256, HKDF-SHA256) `0x0010`, HKDF-SHA256 `0x0001`, AES-128-GCM `0x0001`. `SealedBoxKeyPair.generate()` makes the pair, `SealedBox.seal(plaintext, publicKey:, info:, associatedData:)` returns a `SealedBoxMessage` (`enc`, `ciphertext`), `SealedBox.open(message, keyPair:, info:, associatedData:)` returns the plaintext. All bytes are `Uint8List`, all calls are synchronous, and no provider or `app.key` is involved.
+
+1. A message that opens is untampered, but it names no sender: whoever knows the public key can seal one. Verify the sender another way before acting on the content.
+2. The same message opens every time. Use a key pair for one exchange, or put an identifier into `associatedData` and accept it once.
+3. The private key has no getter and is never stored. For data at rest use a device key; `SealedBoxKeyPair.fromPrivateKey` and the `ephemeralKeyPair:` parameter of `seal` are for test vectors only.
+4. `info` and `associatedData` are not sent with the message. Both sides must build the same bytes.
+5. `publicKey` and `enc` are 65 byte uncompressed points, WebCrypto's `raw` format, not SPKI or JWK. The 16 byte GCM tag stays at the end of `ciphertext`, where WebCrypto puts it.
+6. `open` throws `MagicDecryptException` with one text for every bad message. `seal` throws `ArgumentError` for a public key that is not a valid point: check a received key by catching that at the edge.
+7. Keep messages small: it is pure Dart on the calling isolate, and the curve arithmetic is not constant time.
+
 ## Wire format
 
 AES-256 in CBC mode, PKCS7 padding, key bytes either the UTF-8 bytes of a raw string (32 bytes, 32 characters for ASCII) or the 32 decoded bytes of a `base64:` key, a random 16-byte IV per call, UTF-8 plaintext, payload `base64(iv):base64(ciphertext)`. It is the format Magic 0.0.41 and earlier wrote, so it never changes. It is not Laravel's JSON-with-HMAC payload: neither side reads the other's. `MagicEncrypter.encrypt` has an `iv:` parameter for tests only.
@@ -69,6 +81,30 @@ import 'package:magic_encryption/magic_encryption.dart';
 Future<String> store(String token) => Crypt.encryptWithDeviceKey(token);
 
 Future<String> load(String stored) => Crypt.decryptWithDeviceKey(stored);
+```
+
+Receive one message from a browser:
+
+```dart
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:magic_encryption/magic_encryption.dart';
+
+String? receive(SealedBoxKeyPair keyPair, Uint8List enc, Uint8List ciphertext) {
+  try {
+    final Uint8List plaintext = SealedBox.open(
+      SealedBoxMessage(enc: enc, ciphertext: ciphertext),
+      keyPair: keyPair,
+      info: utf8.encode('example-handoff-v1'),
+    );
+    return utf8.decode(plaintext);
+  } on MagicDecryptException {
+    return null;
+  } on FormatException {
+    return null; // Anyone can seal bytes that are not UTF-8.
+  }
+}
 ```
 
 ## Testing

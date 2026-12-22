@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Keep a value opaque at rest on the device.</strong><br/>
-  AES-256-CBC for Magic apps: the <code>Crypt</code> facade encrypts with your <code>APP_KEY</code> or with a per-device key kept in <code>Vault</code>, and <code>key:generate</code> writes the key. Payloads are not authenticated and not Laravel-compatible.
+  AES-256-CBC for Magic apps: the <code>Crypt</code> facade encrypts with your <code>APP_KEY</code> or with a per-device key kept in <code>Vault</code>, and <code>key:generate</code> writes the key. <code>Crypt</code> payloads are not authenticated and not Laravel-compatible. <code>SealedBox</code> opens a message another device or a browser sealed to a public key (HPKE, RFC 9180).
 </p>
 
 <p align="center">
@@ -30,8 +30,8 @@
 | Package | [`magic_encryption`](https://pub.dev/packages/magic_encryption) |
 | Install | `flutter pub add magic_encryption`, then `dart run magic:dowel plugin:install magic_encryption` |
 | Import | `package:magic_encryption/magic_encryption.dart` |
-| Entry points | `Crypt` (facade), `EncryptionServiceProvider` (wiring), `MagicEncrypter` (the cipher), `MagicDecryptException`; `key:generate` (CLI) |
-| Platforms | Config-key mode is pure Dart and runs wherever Flutter does. Device-key mode is as strong as `Vault`'s store on that platform (Keychain, Keystore; a weaker store on web). |
+| Entry points | `Crypt` (facade), `EncryptionServiceProvider` (wiring), `MagicEncrypter` (the cipher), `SealedBox` and `SealedBoxKeyPair` (HPKE), `MagicDecryptException`; `key:generate` (CLI) |
+| Platforms | Config-key mode and `SealedBox` are pure Dart and run wherever Flutter does. Device-key mode is as strong as `Vault`'s store on that platform (Keychain, Keystore; a weaker store on web). |
 | Requires | Dart >=3.13, Flutter >=3.47, `magic` ^1.0.0 |
 | Dependencies | `magic`, `pointycastle`; dowel runs `key:generate` |
 | License | MIT |
@@ -108,7 +108,36 @@ Future<void> main() async {
 
 Device-key mode needs core's `VaultServiceProvider` registered, and needs no `app.key`.
 
-## What this does not give you
+## Sealed box
+
+Receive a message from another device or a browser: create a key pair in memory, hand out the public key, and open what was sealed to it.
+
+```dart
+import 'dart:convert';
+
+import 'package:magic_encryption/magic_encryption.dart';
+
+void main() {
+  final keyPair = SealedBoxKeyPair.generate();
+  final info = utf8.encode('example-handoff-v1');
+
+  final message = SealedBox.seal(
+    utf8.encode('hello'),
+    publicKey: keyPair.publicKey,
+    info: info,
+  );
+
+  try {
+    print(utf8.decode(SealedBox.open(message, keyPair: keyPair, info: info)));
+  } on MagicDecryptException {
+    print('Refused.');
+  }
+}
+```
+
+It is HPKE (RFC 9180) base mode, single-shot, with P-256, HKDF-SHA256 and AES-128-GCM, all of which WebCrypto has. The bytes are authenticated, the sender is not: whoever knows the public key can seal a message. It needs no provider and no key config, and it changes nothing about `Crypt`, whose payloads stay unauthenticated. The [documentation](https://anilcancakir.com/magic/docs/encryption/basics/sealed-box) has the failure modes and the limits.
+
+## What `Crypt` does not give you
 
 The payload has no MAC. A value that decrypts is not thereby proven untampered: CBC is malleable, and a decryption failure reported back to whoever supplied the payload is a padding oracle. Use `Crypt` to keep a value opaque at rest, and verify anything whose integrity matters (a token, an amount, an identity) on the server that issued it. `APP_KEY` is read from the `.env` asset, so it ships inside every build: config-key mode hides a value from someone without your binary, not from someone who unpacks it, and a key a server also trusts must never live there. For a secret kept on one device, use device-key mode.
 
@@ -126,17 +155,18 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Never run `key:generate` on an app with stored ciphertext | It replaces `APP_KEY`, and every `Crypt` value written under the old key becomes unreadable. |
 | Treat `Crypt` as confidentiality only | There is no MAC. Verify integrity server-side. |
 | Catch `MagicDecryptException` and do not echo it to the party that sent the payload | Distinguishable failures are what a padding oracle needs. |
+| Verify who sent a `SealedBox` message before acting on it | Base mode names no sender: whoever knows the public key can seal one. |
 | Guard against `''` before `Crypt.encrypt` | An empty string throws `RangeError`. |
 | Register core's `VaultServiceProvider` for `*WithDeviceKey` | The device key lives in `Vault`. |
 | In a test, call `Crypt.clearDeviceKey()` in `tearDown` | `Crypt` caches the device encrypter in a static field that `Magic.flush()` does not reset. |
 
 ## Dependencies
 
-`magic` for the container, the `Config` and `Vault` facades and the service provider base class; `pointycastle` for AES-CBC with PKCS7 padding; dowel to run `key:generate` through `dart run magic:dowel`. The `key:generate` command lives in `package:magic_encryption/cli.dart`, which imports no UI toolkit so the command line runs as a plain Dart process.
+`magic` for the container, the `Config` and `Vault` facades and the service provider base class; `pointycastle` for AES-CBC with PKCS7 padding and for the P-256, HKDF and AES-GCM under `SealedBox`; dowel to run `key:generate` through `dart run magic:dowel`. The `key:generate` command lives in `package:magic_encryption/cli.dart`, which imports no UI toolkit so the command line runs as a plain Dart process.
 
 ## Links
 
-- [Documentation](https://anilcancakir.com/magic/docs/encryption/getting-started/installation): installation, `Crypt`, the app key, the device key, the wire format and testing
+- [Documentation](https://anilcancakir.com/magic/docs/encryption/getting-started/installation): installation, `Crypt`, the app key, the device key, the sealed box, the wire format and testing
 - [API reference](https://pub.dev/documentation/magic_encryption/latest/)
 - [llms.txt](llms.txt) and the [agent skill](skills/magic-encryption/SKILL.md) for AI coding agents: `npx skills add anilcancakir/magic_encryption`
 - [Changelog](CHANGELOG.md)
