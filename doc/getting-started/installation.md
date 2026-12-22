@@ -89,5 +89,6 @@ Run it after `Magic.init` has completed. The two lines print a payload of two ba
 - [Crypt](../basics/crypt.md): encrypting and decrypting, and what fails.
 - [App Key](../basics/app-key.md): key formats and `key:generate`.
 - [Device Key](../basics/device-key.md): the key kept in `Vault`.
+- [Sealed Box](../basics/sealed-box.md): a message sealed to a public key.
 - [Wire Format](../guides/wire-format.md): the exact payload and its limits.
 - [Testing](../guides/testing.md): testing code that calls `Crypt`.

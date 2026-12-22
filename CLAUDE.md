@@ -2,7 +2,7 @@
 
 # Magic Encryption Plugin
 
-AES-256-CBC encryption for the Magic Framework: the `Crypt` facade (app-key and Vault-backed device-key modes), `EncryptionServiceProvider`, `MagicEncrypter`, `MagicDecryptException` and the `key:generate` command. Payloads are `base64(iv):base64(ciphertext)`, not authenticated and not Laravel-compatible.
+AES-256-CBC encryption for the Magic Framework: the `Crypt` facade (app-key and Vault-backed device-key modes), `EncryptionServiceProvider`, `MagicEncrypter`, `MagicDecryptException` and the `key:generate` command. `Crypt` payloads are `base64(iv):base64(ciphertext)`, not authenticated and not Laravel-compatible. Separate from it, `SealedBox`, `SealedBoxKeyPair` and `SealedBoxMessage` are HPKE (RFC 9180) base mode for one suite.
 
 **Version:** 1.0.3 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · **Requires:** `magic` ^1.0.0
 
@@ -24,7 +24,8 @@ lib/
 ├── cli.dart                     # Flutter-free barrel: the dowel provider only
 └── src/
     ├── facades/crypt.dart       # Crypt: app-key and device-key entry points
-    ├── encryption/              # EncryptionServiceProvider, MagicEncrypter, MagicDecryptException
+    ├── encryption/              # EncryptionServiceProvider, MagicEncrypter, MagicDecryptException, SealedBox;
+    │                            # hpke_key_schedule.dart, hpke_seal.dart and p256.dart are internal, not exported
     └── cli/                     # MagicEncryptionDowelProvider and commands/key_generate_command.dart
 
 install.yaml                     # Registers the provider; key:generate is deliberately not a bootstrap command

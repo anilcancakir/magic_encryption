@@ -1,6 +1,6 @@
 # magic_encryption
 
-> AES-256-CBC encryption for Magic apps: the `Crypt` facade encrypts with `APP_KEY` (`encrypt`, `decrypt`) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`), and `key:generate` writes the key. Payloads are `base64(iv):base64(ciphertext)`, not authenticated and not Laravel-compatible.
+> AES-256-CBC encryption for Magic apps: the `Crypt` facade encrypts with `APP_KEY` (`encrypt`, `decrypt`) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`), and `key:generate` writes the key. `Crypt` payloads are `base64(iv):base64(ciphertext)`, not authenticated and not Laravel-compatible. `SealedBox` is separate: it seals a message to a public key with HPKE (RFC 9180), so a browser can send one through WebCrypto.
 
 **Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Requires `magic` ^1.0.0 · Runtime deps: `magic`, `pointycastle`; dowel runs `key:generate`. No mocking library.
 
@@ -35,12 +35,14 @@ void main() {
 - `Crypt` (facade): `encrypt(String)` and `decrypt(String)` use the `app.key` config; `encryptWithDeviceKey`, `decryptWithDeviceKey` (async) use a key generated on first use and kept in `Vault`; `hasDeviceKey()`, `generateDeviceKey()` (replaces the key), `clearDeviceKey()`.
 - `EncryptionServiceProvider`: binds the lazy `encrypter` singleton in `boot()`. Not auto-registered. A missing or empty `app.key` binds a thrower, and a wrong-size key throws on first `Crypt` use, not at boot.
 - `MagicEncrypter(String key)`: the cipher, the key being 32 bytes of UTF-8 (32 characters for ASCII), which are the AES key. `MagicEncrypter.fromAppKey(String)` also accepts `base64:` plus 32 bytes. `encrypt(String)` and `decrypt(String)`.
-- `MagicDecryptException`: thrown by `decrypt` for a malformed payload or a failed decryption.
+- `MagicDecryptException`: thrown by `decrypt` for a malformed payload or a failed decryption, and by `SealedBox.open` for every message that does not open.
+- `SealedBoxKeyPair.generate()`: a P-256 key pair in memory. `publicKey` is the 65 byte uncompressed point (WebCrypto `raw`); the private key has no getter.
+- `SealedBox.seal(plaintext, publicKey:, info:, associatedData:)` returns a `SealedBoxMessage` with `enc` (65 bytes) and `ciphertext` (16 byte tag at the end); `SealedBox.open(message, keyPair:, info:, associatedData:)` returns the plaintext. All `Uint8List`, synchronous, no provider and no `app.key`. HPKE base mode, single-shot, suite `0x0010`, `0x0001`, `0x0001` only.
 - `key:generate` (dowel command, `package:magic_encryption/cli.dart`): writes `APP_KEY=base64:<32 random bytes>` to `.env`; `--show` prints it instead.
 
 ## Platforms
 
-- Config-key mode is pure Dart (`pointycastle`) and runs wherever Flutter does.
+- Config-key mode and `SealedBox` are pure Dart (`pointycastle`) and run wherever Flutter does.
 - Device-key mode keeps its key in `Vault`: as strong as the platform store (Keychain on iOS and macOS, Keystore on Android, a weaker store on web). It needs core's `VaultServiceProvider` and needs no `app.key`.
 
 ## Rules for agents
@@ -48,7 +50,8 @@ void main() {
 - Import only `package:magic_encryption/magic_encryption.dart`; everything under `src/` is private.
 - Register `EncryptionServiceProvider` in the `providers` list; it is not auto-registered.
 - The wire format is `base64(iv):base64(ciphertext)`: AES-256-CBC, PKCS7, a random 16-byte IV per call, UTF-8 plaintext. It is not Laravel's `Crypt` format and cannot read or write it.
-- There is no MAC. A payload that decrypts is not proven untampered, and a decryption failure reported to the sender is a padding oracle. Use `Crypt` for confidentiality at rest; verify integrity on the server.
+- A `Crypt` payload has no MAC. A payload that decrypts is not proven untampered, and a decryption failure reported to the sender is a padding oracle. Use `Crypt` for confidentiality at rest; verify integrity on the server.
+- A `SealedBox` message is authenticated but names no sender: whoever knows the public key can seal one, and it can be replayed. Verify the sender separately and use a key pair for one exchange.
 - `Crypt.encrypt('')` throws `RangeError`; a wrong-key payload throws `MagicDecryptException`, except for about one in 256 that decrypts to garbage.
 - Never run `key:generate` on an app that holds stored ciphertext: it replaces `APP_KEY`. `generateDeviceKey()` and `clearDeviceKey()` lose device-key ciphertext the same way.
 - In tests, call `Crypt.clearDeviceKey()` in `tearDown`: the device encrypter is cached in a static field.
@@ -59,6 +62,7 @@ void main() {
 - [Crypt](https://anilcancakir.com/magic/docs/encryption/basics/crypt.md): encrypt, decrypt, failure modes, gotchas.
 - [Device key](https://anilcancakir.com/magic/docs/encryption/basics/device-key.md): the Vault-backed key, lifecycle, gotchas.
 - [App key](https://anilcancakir.com/magic/docs/encryption/basics/app-key.md): key formats, `key:generate`, rotation.
+- [Sealed box](https://anilcancakir.com/magic/docs/encryption/basics/sealed-box.md): HPKE to a public key, the suite, failure modes, what it does not guarantee.
 - [Wire format](https://anilcancakir.com/magic/docs/encryption/guides/wire-format.md): the exact payload, what it does not guarantee, Laravel.
 - [Testing](https://anilcancakir.com/magic/docs/encryption/guides/testing.md): a booted app, a fake vault, pinned IVs.
 
