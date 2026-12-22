@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic_encryption/magic_encryption.dart';
+import 'package:magic_encryption/src/encryption/hpke_seal.dart';
+import 'package:magic_encryption/src/encryption/p256.dart';
 
 import 'sealed_box_vectors.dart';
 
@@ -43,17 +45,31 @@ void main() {
     });
 
     test('seals the exact bytes with the ephemeral key', () {
-      final message = SealedBox.seal(
+      final message = hpkeSeal(
         Rfc9180A31.pt,
-        publicKey: Rfc9180A31.pkRm,
+        ephemeralScalar: P256.decodeScalar(Rfc9180A31.skEm)!,
+        recipient: P256.decodePoint(Rfc9180A31.pkRm)!,
         info: Rfc9180A31.info,
         associatedData: Rfc9180A31.aad,
-        ephemeralKeyPair: SealedBoxKeyPair.fromPrivateKey(Rfc9180A31.skEm),
       );
 
       expect(message.enc, Rfc9180A31.enc);
       expect(message.ciphertext, Rfc9180A31.ct);
     });
+  });
+
+  test('returns bytes with nothing behind them in their buffer', () {
+    final keyPair = SealedBoxKeyPair.generate();
+    final info = utf8.encode('example-handoff-v1');
+    final message = SealedBox.seal(
+      utf8.encode('hello'),
+      publicKey: keyPair.publicKey,
+      info: info,
+    );
+    final plaintext = SealedBox.open(message, keyPair: keyPair, info: info);
+
+    expect(message.ciphertext.buffer.lengthInBytes, 5 + 16);
+    expect(plaintext.buffer.lengthInBytes, 5);
   });
 
   group('opens a message WebCrypto sealed with', () {

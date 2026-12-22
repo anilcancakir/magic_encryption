@@ -111,12 +111,12 @@ It changes nothing about `Crypt`: those payloads keep their format and stay unau
 | Taking a message that opened as proof of who sent it | Anyone with the public key can seal one. Verify the sender separately. |
 | Parsing the plaintext without a guard | It is untrusted input. Catch the `FormatException` of `utf8.decode` and `jsonDecode`, and validate the fields. |
 | Trusting a public key that arrived over a channel an attacker can change | The sender seals to whatever key it is given. Hand it over directly, for example in a QR code. |
-| Trying to store the key pair | The private key has no getter. Generate a pair per exchange, and use [Device Key](./device-key.md) for data at rest. |
+| Trying to store the key pair | The private key has no getter. Generate a pair per exchange, and use [Device Key](./device-key.md) for data at rest. Dropping the pair does not wipe the key from memory. |
 | Different `info` or `associatedData` bytes on the two sides | Build both from the same constants and encode with `utf8.encode`. |
 | Sending the public key as SPKI, PEM or JWK | It is the 65 byte uncompressed point; WebCrypto exports and imports it as `raw`. |
 | Splitting the tag off the ciphertext | WebCrypto and `SealedBox` both keep the 16 byte tag at the end of the ciphertext. |
+| Opening a message of any length | Anyone who can reach you can send one, and all of it is processed before the tag can fail. Refuse a `ciphertext` longer than your app expects before you call `open`: a megabyte blocks the calling isolate for about half a second on a laptop, longer on a phone or a TV. |
 | Sealing a large file | The work runs on the calling isolate in pure Dart. Keep messages small. |
-| Passing `ephemeralKeyPair` in production | It exists for test vectors. Reusing it for a second message reuses the GCM key and nonce. |
 
 <a name="related-documentation"></a>
 ## Related Documentation

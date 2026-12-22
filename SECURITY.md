@@ -13,4 +13,4 @@ The report stays confidential until a fix is ready. Include the affected version
 
 ## Scope
 
-This policy covers the `magic_encryption` package: the `Crypt` facade, the encrypter and the `key:generate` command. Issues in `pointycastle`, `dowel` and the Flutter SDK belong to their maintainers.
+This policy covers the `magic_encryption` package: the `Crypt` facade, the encrypter, `SealedBox` and the `key:generate` command. Issues in `pointycastle`, `dowel` and the Flutter SDK belong to their maintainers.

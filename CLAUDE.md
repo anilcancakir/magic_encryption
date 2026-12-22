@@ -25,7 +25,7 @@ lib/
 └── src/
     ├── facades/crypt.dart       # Crypt: app-key and device-key entry points
     ├── encryption/              # EncryptionServiceProvider, MagicEncrypter, MagicDecryptException, SealedBox;
-    │                            # hpke_key_schedule.dart and p256.dart are internal, not exported
+    │                            # hpke_key_schedule.dart, hpke_seal.dart and p256.dart are internal, not exported
     └── cli/                     # MagicEncryptionDowelProvider and commands/key_generate_command.dart
 
 install.yaml                     # Registers the provider; key:generate is deliberately not a bootstrap command

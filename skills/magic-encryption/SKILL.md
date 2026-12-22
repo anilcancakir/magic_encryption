@@ -45,11 +45,11 @@ HPKE (RFC 9180) base mode, single-shot, one suite: DHKEM(P-256, HKDF-SHA256) `0x
 
 1. A message that opens is untampered, but it names no sender: whoever knows the public key can seal one. Verify the sender another way before acting on the content.
 2. The same message opens every time. Use a key pair for one exchange, or put an identifier into `associatedData` and accept it once.
-3. The private key has no getter and is never stored. For data at rest use a device key; `SealedBoxKeyPair.fromPrivateKey` and the `ephemeralKeyPair:` parameter of `seal` are for test vectors only.
+3. The private key has no getter and is never stored. For data at rest use a device key; `SealedBoxKeyPair.fromPrivateKey` is for test vectors only.
 4. `info` and `associatedData` are not sent with the message. Both sides must build the same bytes.
 5. `publicKey` and `enc` are 65 byte uncompressed points, WebCrypto's `raw` format, not SPKI or JWK. The 16 byte GCM tag stays at the end of `ciphertext`, where WebCrypto puts it.
 6. `open` throws `MagicDecryptException` with one text for every bad message. `seal` throws `ArgumentError` for a public key that is not a valid point: check a received key by catching that at the edge.
-7. Keep messages small: it is pure Dart on the calling isolate, and the curve arithmetic is not constant time.
+7. Refuse a `ciphertext` longer than the app expects before calling `open`: anyone can send one, and all of it is processed on the calling isolate before the tag can fail. Keep messages small; it is pure Dart, and the curve arithmetic is not constant time.
 
 ## Wire format
 

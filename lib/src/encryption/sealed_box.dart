@@ -5,6 +5,7 @@ import 'package:pointycastle/export.dart';
 
 import 'exceptions.dart';
 import 'hpke_key_schedule.dart';
+import 'hpke_seal.dart';
 import 'p256.dart';
 
 /// Seals one message to a public key, so that only the holder of the matching
@@ -37,11 +38,11 @@ import 'p256.dart';
 /// - **It has no forward secrecy towards the recipient.** Whoever obtains the
 ///   private key can open every message ever sealed to it, so drop the key pair
 ///   once the exchange is over.
+/// - **It does not hide the length.** The ciphertext is as long as the
+///   plaintext and its tag.
 /// - **It is not constant time.** The curve arithmetic runs on `BigInt`, so do
 ///   not answer requests an attacker can time with one long-lived key pair.
 abstract final class SealedBox {
-  static const int _tagLength = 16;
-
   /// Seal [plaintext] for the holder of [publicKey], the 65 byte uncompressed
   /// P-256 point of the recipient.
   ///
@@ -51,16 +52,11 @@ abstract final class SealedBox {
   /// empty one.
   ///
   /// Throws an [ArgumentError] when [publicKey] is not a valid point.
-  ///
-  /// [ephemeralKeyPair] pins the sender's one-time key so tests can assert the
-  /// exact bytes. Production code must leave it unset: sealing two messages
-  /// with one ephemeral key reuses the GCM key and nonce.
   static SealedBoxMessage seal(
     Uint8List plaintext, {
     required Uint8List publicKey,
     required Uint8List info,
     Uint8List? associatedData,
-    @visibleForTesting SealedBoxKeyPair? ephemeralKeyPair,
   }) {
     final recipient = P256.decodePoint(publicKey);
     if (recipient == null) {
@@ -70,25 +66,25 @@ abstract final class SealedBox {
       );
     }
 
-    final ephemeral = ephemeralKeyPair ?? SealedBoxKeyPair.generate();
-    final enc = ephemeral.publicKey;
-    final cipher = _cipher(
-      forEncryption: true,
-      schedule: HpkeKeySchedule.base(
-        dh: P256.diffieHellman(ephemeral._privateScalar, recipient),
-        enc: enc,
-        recipientPublicKey: publicKey,
-        info: info,
-      ),
+    final sealed = hpkeSeal(
+      plaintext,
+      ephemeralScalar: P256.randomScalar(),
+      recipient: recipient,
+      info: info,
       associatedData: associatedData,
     );
 
-    return SealedBoxMessage(enc: enc, ciphertext: cipher.process(plaintext));
+    return SealedBoxMessage(enc: sealed.enc, ciphertext: sealed.ciphertext);
   }
 
   /// Open [message] with the [keyPair] it was sealed for.
   ///
   /// [info] and [associatedData] must be the bytes given to [seal].
+  ///
+  /// Refuse a message longer than your app ever expects before calling this:
+  /// anyone can send one, and all of it is processed, on the calling isolate,
+  /// before the tag can fail. A megabyte takes about half a second on a
+  /// laptop.
   ///
   /// Throws a [MagicDecryptException] for every message that does not open,
   /// with one text for all of them, so showing it to the sender does not tell
@@ -101,25 +97,26 @@ abstract final class SealedBox {
   }) {
     // 1. Refuse a bad point before the private key touches it.
     final sender = P256.decodePoint(message.enc);
-    if (sender == null || message.ciphertext.length < _tagLength) {
+    if (sender == null ||
+        message.ciphertext.length < HpkeKeySchedule.tagLength) {
       throw _refusal();
     }
 
     // 2. Derive the key the sender derived, if everything matches.
-    final cipher = _cipher(
-      forEncryption: false,
-      schedule: HpkeKeySchedule.base(
-        dh: P256.diffieHellman(keyPair._privateScalar, sender),
-        enc: message.enc,
-        recipientPublicKey: keyPair._publicKey,
-        info: info,
-      ),
-      associatedData: associatedData,
+    final schedule = HpkeKeySchedule.base(
+      dh: P256.diffieHellman(keyPair._privateScalar, sender),
+      enc: message.enc,
+      recipientPublicKey: keyPair._publicKey,
+      info: info,
     );
 
-    // 3. GCM compares the tag inside process, before it returns.
+    // 3. The tag is compared before any plaintext is returned.
     try {
-      return cipher.process(message.ciphertext);
+      return schedule.process(
+        message.ciphertext,
+        forEncryption: false,
+        associatedData: associatedData,
+      );
     } on InvalidCipherTextException {
       throw _refusal();
     }
@@ -128,30 +125,13 @@ abstract final class SealedBox {
   static MagicDecryptException _refusal() {
     return MagicDecryptException('The sealed box could not be opened.');
   }
-
-  /// AES-128-GCM with a 16 byte tag, initialised for the one message.
-  static GCMBlockCipher _cipher({
-    required bool forEncryption,
-    required HpkeKeySchedule schedule,
-    required Uint8List? associatedData,
-  }) {
-    return GCMBlockCipher(AESEngine())..init(
-      forEncryption,
-      AEADParameters(
-        KeyParameter(schedule.key),
-        _tagLength * 8,
-        schedule.baseNonce,
-        associatedData ?? Uint8List(0),
-      ),
-    );
-  }
 }
 
 /// A P-256 key pair that lives in memory only.
 ///
-/// The private key has no getter and is never stored, so a message sealed for
-/// this pair cannot be opened once the object is gone.
-class SealedBoxKeyPair {
+/// The private key has no getter, and this class never stores it. Dropping the
+/// object does not wipe the key from memory.
+final class SealedBoxKeyPair {
   SealedBoxKeyPair._(this._privateScalar)
     : _publicKey = P256.encodePoint(P256.publicPoint(_privateScalar));
 
@@ -187,7 +167,7 @@ class SealedBoxKeyPair {
 /// checked here: build one straight from received bytes and let
 /// [SealedBox.open] refuse it.
 @immutable
-class SealedBoxMessage {
+final class SealedBoxMessage {
   const SealedBoxMessage({required this.enc, required this.ciphertext});
 
   /// The sender's one-time public key, a 65 byte uncompressed point.

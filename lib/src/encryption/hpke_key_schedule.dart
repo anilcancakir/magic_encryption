@@ -95,6 +95,33 @@ class HpkeKeySchedule {
   /// message a single-shot box has.
   final Uint8List baseNonce;
 
+  /// Seal or open the one message with AES-128-GCM and a 16 byte tag.
+  ///
+  /// Opening throws an [InvalidCipherTextException] before it returns when the
+  /// tag does not verify. pointycastle returns a view into a longer buffer, so
+  /// the result is copied out of it.
+  Uint8List process(
+    Uint8List input, {
+    required bool forEncryption,
+    required Uint8List? associatedData,
+  }) {
+    final cipher = GCMBlockCipher(AESEngine())
+      ..init(
+        forEncryption,
+        AEADParameters(
+          KeyParameter(key),
+          tagLength * 8,
+          baseNonce,
+          associatedData ?? _empty,
+        ),
+      );
+
+    return Uint8List.fromList(cipher.process(input));
+  }
+
+  /// The length of the GCM tag, in bytes.
+  static const int tagLength = 16;
+
   /// LabeledExtract, section 4.
   static Uint8List _labeledExtract(
     List<int> suiteId,
