@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
 ### Added
 
 - **`SealedBox` seals a message to a public key, and opens it with the matching `SealedBoxKeyPair`.** It is HPKE (RFC 9180) base mode, single-shot, with DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-128-GCM, so a browser can be the other side through WebCrypto. The key pair lives in memory only, and every message that does not open throws `MagicDecryptException` with one text. Base mode names no sender: whoever knows the public key can seal a message. `Crypt` and its payloads do not change. (`lib/src/encryption/sealed_box.dart`, `doc/basics/sealed-box.md`)
