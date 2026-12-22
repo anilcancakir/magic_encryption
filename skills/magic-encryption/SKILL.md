@@ -91,7 +91,11 @@ import 'dart:typed_data';
 
 import 'package:magic_encryption/magic_encryption.dart';
 
+const int maxCiphertextLength = 4096; // The longest message this app expects.
+
 String? receive(SealedBoxKeyPair keyPair, Uint8List enc, Uint8List ciphertext) {
+  if (ciphertext.length > maxCiphertextLength) return null;
+
   try {
     final Uint8List plaintext = SealedBox.open(
       SealedBoxMessage(enc: enc, ciphertext: ciphertext),
