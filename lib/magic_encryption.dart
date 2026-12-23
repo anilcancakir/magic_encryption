@@ -1,9 +1,8 @@
-/// AES-256-CBC encryption for Magic apps.
+/// AES-256-CBC encryption with an HMAC-SHA256 tag for Magic apps.
 ///
 /// `Crypt` encrypts with the configured `app.key` (bound by
 /// [EncryptionServiceProvider]) or with a per-device key kept in `Vault`.
-/// Payloads are `base64(iv):base64(ciphertext)` and are not authenticated; see
-/// [MagicEncrypter].
+/// See [MagicEncrypter] for the payload and for the older one it still reads.
 ///
 /// [SealedBox] is separate from both: it seals a message to a public key and
 /// opens it with the matching [SealedBoxKeyPair] (HPKE, RFC 9180).

@@ -101,7 +101,7 @@ A browser can be the other side: P-256 ECDH, HMAC-SHA256 and AES-GCM are all in 
 - It does not hide the length of the plaintext.
 - It is not constant time. The curve arithmetic runs on `BigInt`, so its duration depends on the private key. Do not use one long-lived key pair to answer requests whose timing an attacker can measure.
 
-It changes nothing about `Crypt`: those payloads keep their format and stay unauthenticated. See [Wire Format](../guides/wire-format.md).
+It is separate from `Crypt`, whose payloads have a format of their own. See [Wire Format](../guides/wire-format.md).
 
 <a name="gotchas"></a>
 ## Gotchas

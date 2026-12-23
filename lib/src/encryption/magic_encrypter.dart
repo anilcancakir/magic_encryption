@@ -9,46 +9,69 @@ import 'exceptions.dart';
 
 /// The Magic Encrypter Service.
 ///
-/// A convenient interface for encrypting and decrypting text with AES-256-CBC.
+/// Encrypts and decrypts text with AES-256-CBC and an HMAC-SHA256 tag, and
+/// still reads the payloads without a tag that every version up to 1.1.0 wrote.
 ///
-/// The wire format is fixed and shared with the payloads Magic 0.0.41 and
-/// earlier wrote: AES-CBC with PKCS7 padding, the key taken as raw bytes, a
-/// random 16-byte IV per call, and `base64(iv):base64(ciphertext)` with the
-/// plaintext UTF-8 encoded. Changing any part of it orphans every `e:` value
-/// already stored on a device.
+/// | Payload | Tag | Written |
+/// |---|---|---|
+/// | `v2.base64(iv, ciphertext, tag)` | HMAC-SHA256 over `v2.`, the IV and the ciphertext | always |
+/// | `base64(iv):base64(ciphertext)` | none | never, only read |
+///
+/// Both are AES-256-CBC with PKCS7 padding, a random 16 byte IV per call and a
+/// UTF-8 plaintext. The older one uses the encrypter's key as it is; `v2.`
+/// derives an encryption key and a tag key from it with HKDF-SHA256. Both
+/// formats are fixed: changing any part of either orphans values already stored
+/// on a device.
+///
+/// ## What is guaranteed
+///
+/// A `v2.` payload opens only under the key that sealed it and only unchanged;
+/// anything else throws [MagicDecryptException].
 ///
 /// ## What this does not give you
 ///
-/// Ciphertexts produced here are **not authenticated**. There is no MAC, and
-/// this is where Magic diverges from Laravel's `Encrypter`, which appends an
-/// HMAC-SHA256 over the IV and the ciphertext and refuses a payload whose MAC
-/// does not verify.
-///
-/// Two consequences to design around, rather than assume away:
-///
-/// - **CBC is malleable.** Someone who can modify a stored payload can flip
-///   bits in the IV and flip the corresponding bits of the first plaintext
-///   block, predictably. Decryption will succeed and hand back a value the
-///   attacker chose part of.
+/// - **The older format is not authenticated.** A payload in it can still open
+///   to garbage under a wrong key, though now only when that garbage is valid
+///   UTF-8, and someone who can edit it can change its text unnoticed.
+/// - **Reading it leaves a way round the tag.** Damage to a `v2.` payload never
+///   turns it into the older format, but someone who can replace a stored value
+///   can put a payload in the older format in its place, an old one they kept
+///   or one they made up. Nothing here can tell that from a value that was
+///   simply never written again. A caller that has sealed every value again can
+///   refuse whatever does not start with `v2.`.
+/// - **It names no slot and no time.** A value copied over another, or an
+///   earlier one put back, opens.
 /// - **A decryption failure is observable**, so a caller that reports it back
-///   to whoever supplied the payload builds a padding oracle.
+///   to whoever supplied an older payload builds a padding oracle.
 ///
-/// So: use this to keep a value opaque at rest on the device, and do not use
-/// it as evidence that a value has not been tampered with. Anything whose
-/// integrity matters (a token, an amount, an identity) has to be verified by
-/// the server that issued it, which is the layer that can hold a secret this
-/// one cannot.
+/// Anything whose integrity matters beyond the device (a token, an amount, an
+/// identity) has to be verified by the server that issued it.
 class MagicEncrypter {
-  /// The AES key bytes; 32 of them for AES-256.
+  /// What an authenticated payload starts with. `.` is in no base64 alphabet,
+  /// so no payload in the older format can start with it.
+  static const String _prefix = 'v2.';
+
+  /// The IV length and the AES block length, in bytes.
+  static const int _ivLength = 16;
+
+  /// The length of the whole HMAC-SHA256 tag, in bytes.
+  static const int _tagLength = 32;
+
+  /// The key bytes, 32 of them; the AES key of the older format.
   final Uint8List _key;
+
+  /// The two keys of the `v2.` format: 32 bytes for AES, then 32 for the tag.
+  ///
+  /// Separate from [_key] so that a `v2.` payload stripped of its tag and
+  /// rewritten in the older format decrypts to garbage, never to its text.
+  late final Uint8List _derivedKeys = _deriveKeys();
 
   /// Create a new encrypter instance.
   ///
   /// The [key] must be 32 bytes once UTF-8 encoded to satisfy the AES-256
-  /// requirement, and those bytes are the AES key. An ASCII key of 32
-  /// characters qualifies; a non-ASCII character can take several bytes. If
-  /// the key is invalid, this constructor will throw an exception to prevent
-  /// insecure operations.
+  /// requirement. An ASCII key of 32 characters qualifies; a non-ASCII
+  /// character can take several bytes. If the key is invalid, this constructor
+  /// will throw an exception to prevent insecure operations.
   MagicEncrypter(String key) : _key = utf8.encode(key) {
     if (_key.length != 32) {
       throw Exception(
@@ -91,12 +114,10 @@ class MagicEncrypter {
 
   /// Encrypt the given value.
   ///
-  /// This method generates a fresh, secure random 16-byte IV (Initialization Vector)
-  /// for each operation to ensure that the same value encrypted twice produces
-  /// different ciphertexts.
-  ///
-  /// Returns a string in the format: `base64(iv):base64(encrypted_value)`.
-  /// The empty string throws a [RangeError]: there is no block to pad.
+  /// Every call draws a fresh random IV, so the same value encrypted twice
+  /// gives two payloads. Returns `v2.` and the base64 of the IV, the ciphertext
+  /// and the tag. The empty string throws a [RangeError]: there is no block to
+  /// pad.
   ///
   /// [iv] pins the 16 IV bytes so tests can assert the exact payload. Production
   /// code must leave it unset: a reused IV leaks equality of plaintext prefixes.
@@ -104,67 +125,129 @@ class MagicEncrypter {
     final ivBytes = iv ?? _randomIv();
     final encrypted = _cipher(
       forEncryption: true,
+      key: Uint8List.sublistView(_derivedKeys, 0, 32),
       iv: ivBytes,
     ).process(utf8.encode(value));
+    final sealed = Uint8List.fromList([...ivBytes, ...encrypted]);
 
-    return '${base64.encode(ivBytes)}:${base64.encode(encrypted)}';
+    return '$_prefix${base64.encode([...sealed, ..._tag(sealed)])}';
   }
 
-  /// Decrypt the given payload.
+  /// Decrypt the given payload, in either format of the class docs.
   ///
-  /// The [payload] must be in the format `base64(iv):base64(value)`. A
-  /// malformed payload, or one that does not decrypt under this key, throws
-  /// [MagicDecryptException]. Bytes that are not valid UTF-8 decode to U+FFFD
-  /// rather than throwing, as the 0.0.41 implementation did.
-  ///
-  /// There is no MAC check, so a payload that decrypts is not thereby proven
-  /// untampered; see the class docs. Do not surface the failure to whoever
-  /// supplied the payload, since distinguishable failures are what a padding
-  /// oracle is built from.
+  /// Throws a [MagicDecryptException] for a malformed payload, and for a `v2.`
+  /// one that was changed or sealed under another key, with one text for all of
+  /// them that repeats nothing of the payload. See the class docs for what the
+  /// older format cannot detect.
   String decrypt(String payload) {
     try {
-      final parts = payload.split(':');
-      if (parts.length != 2) {
-        throw MagicDecryptException('Invalid payload format');
-      }
+      final decrypted = payload.startsWith(_prefix)
+          ? _open(payload.substring(_prefix.length))
+          : _openLegacy(payload);
 
-      final iv = base64.decode(parts[0]);
-      final encrypted = base64.decode(parts[1]);
-      final decrypted = _cipher(
-        forEncryption: false,
-        iv: iv,
-      ).process(encrypted);
-
-      return utf8.decode(decrypted, allowMalformed: true);
-    } catch (e) {
+      // Strict: encrypt only ever wrote valid UTF-8, so anything else is what a
+      // wrong key made of a payload in the older format.
+      return utf8.decode(decrypted);
+    } catch (_) {
       // Catch-all on purpose: pointycastle reports a bad IV length, a partial
       // block or broken padding as ArgumentError or RangeError, not Exception.
-      if (e is MagicDecryptException) rethrow;
-      throw MagicDecryptException('Decryption failed: ${e.toString()}');
+      // The cause is dropped, since a FormatException quotes the payload.
+      throw MagicDecryptException();
     }
   }
 
+  /// Open the part of an authenticated payload after [_prefix].
+  Uint8List _open(String encoded) {
+    final bytes = base64.decode(encoded);
+
+    // 1. The decoder also takes the URL-safe alphabet, which is a changed
+    //    payload the tag cannot see.
+    if (base64.encode(bytes) != encoded) throw MagicDecryptException();
+
+    // 2. Nothing is decrypted before the tag verified, so a changed payload
+    //    never reaches the padding check.
+    final sealed = Uint8List.sublistView(bytes, 0, bytes.length - _tagLength);
+    final tag = Uint8List.sublistView(bytes, bytes.length - _tagLength);
+    if (!_constantTimeEquals(tag, _tag(sealed))) throw MagicDecryptException();
+
+    return _cipher(
+      forEncryption: false,
+      key: Uint8List.sublistView(_derivedKeys, 0, 32),
+      iv: Uint8List.sublistView(sealed, 0, _ivLength),
+    ).process(Uint8List.sublistView(sealed, _ivLength));
+  }
+
+  /// Open a `base64(iv):base64(ciphertext)` payload, which has no tag.
+  Uint8List _openLegacy(String payload) {
+    final parts = payload.split(':');
+    if (parts.length != 2) throw MagicDecryptException();
+
+    return _cipher(
+      forEncryption: false,
+      key: _key,
+      iv: base64.decode(parts[0]),
+    ).process(base64.decode(parts[1]));
+  }
+
   /// A fresh AES-CBC cipher with PKCS7 padding, initialised for one call.
-  PaddedBlockCipher _cipher({
+  static PaddedBlockCipher _cipher({
     required bool forEncryption,
+    required Uint8List key,
     required Uint8List iv,
   }) {
     return PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
       ..init(
         forEncryption,
         PaddedBlockCipherParameters<ParametersWithIV<KeyParameter>, Null>(
-          ParametersWithIV<KeyParameter>(KeyParameter(_key), iv),
+          ParametersWithIV<KeyParameter>(KeyParameter(key), iv),
           null,
         ),
       );
   }
 
-  /// 16 bytes from the platform's secure random source.
+  /// HMAC-SHA256 over [_prefix] and [sealed], the IV and the ciphertext.
+  Uint8List _tag(Uint8List sealed) {
+    final mac = HMac(SHA256Digest(), 64)
+      ..init(KeyParameter(Uint8List.sublistView(_derivedKeys, 32)));
+
+    return mac.process(
+      Uint8List.fromList([...ascii.encode(_prefix), ...sealed]),
+    );
+  }
+
+  /// Compare two tags without stopping at the first difference.
+  static bool _constantTimeEquals(Uint8List a, Uint8List b) {
+    var difference = 0;
+    for (var i = 0; i < _tagLength; i++) {
+      difference |= a[i] ^ b[i];
+    }
+
+    return difference == 0;
+  }
+
+  /// HKDF-SHA256 over the key with no salt; the info names the format.
+  Uint8List _deriveKeys() {
+    final output = Uint8List(64);
+    HKDFKeyDerivator(SHA256Digest())
+      ..init(
+        HkdfParameters(
+          _key,
+          output.length,
+          null,
+          ascii.encode('magic_encryption v2 AES-256-CBC HMAC-SHA256'),
+        ),
+      )
+      ..deriveKey(null, 0, output, 0);
+
+    return output;
+  }
+
+  /// [_ivLength] bytes from the platform's secure random source.
   static Uint8List _randomIv() {
     final random = Random.secure();
 
     return Uint8List.fromList(
-      List<int>.generate(16, (_) => random.nextInt(256)),
+      List<int>.generate(_ivLength, (_) => random.nextInt(256)),
     );
   }
 }

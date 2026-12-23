@@ -35,7 +35,9 @@ Register core's `VaultServiceProvider` in `providers`. Device-key mode reads and
 | `Crypt.generateDeviceKey()` | `Future<void>` | Replaces the key. Everything encrypted under the old one is lost. |
 | `Crypt.clearDeviceKey()` | `Future<void>` | Deletes the key from `Vault`. Everything encrypted under it is lost. |
 
-The payload is the same `base64(iv):base64(ciphertext)` as [Crypt](./crypt.md), and the same limits apply: no MAC, and `encryptWithDeviceKey('')` throws `RangeError`.
+The payload is the same as [Crypt](./crypt.md)'s, and so are the limits: `encryptWithDeviceKey('')` throws `RangeError`, and a payload 1.1.0 or earlier wrote still opens but has no tag.
+
+A device key is lost whenever the secure storage does not come back with the app's data, so expect `decryptWithDeviceKey` to throw `MagicDecryptException` for a stored value and ask for that value again.
 
 <a name="how-the-key-is-made"></a>
 ## How the Key Is Made

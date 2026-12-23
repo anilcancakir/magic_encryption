@@ -104,7 +104,7 @@ void main() {
 
       final encrypted = encrypter.encrypt(original);
       expect(encrypted, isNot(original));
-      expect(encrypted, contains(':'));
+      expect(encrypted, startsWith('v2.'));
 
       final decrypted = encrypter.decrypt(encrypted);
       expect(decrypted, original);

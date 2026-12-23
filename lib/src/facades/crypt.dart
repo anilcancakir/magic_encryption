@@ -8,12 +8,12 @@ import '../encryption/magic_encrypter.dart';
 /// The Encryption Facade.
 ///
 /// The `Crypt` facade provides a simple way to encrypt and decrypt strings
-/// using the AES-256-CBC cipher. It proxies calls to the underlying
-/// [MagicEncrypter] service resolved from the container.
+/// using the AES-256-CBC cipher and an HMAC-SHA256 tag. It proxies calls to the
+/// underlying [MagicEncrypter] service resolved from the container.
 ///
-/// > Ciphertexts are **not authenticated**: there is no MAC, unlike Laravel's
-/// > `Crypt`. A payload that decrypts is not thereby proven untampered. See
-/// > [MagicEncrypter] for what that rules out.
+/// > For a payload written now, a wrong key or a change throws
+/// > `MagicDecryptException`. One that version 1.1.0 or earlier wrote still
+/// > opens and has no tag; see [MagicEncrypter] for what that leaves open.
 ///
 /// ## Config-Based Encryption
 ///

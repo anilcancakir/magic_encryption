@@ -2,7 +2,7 @@
 
 # Magic Encryption Plugin
 
-AES-256-CBC encryption for the Magic Framework: the `Crypt` facade (app-key and Vault-backed device-key modes), `EncryptionServiceProvider`, `MagicEncrypter`, `MagicDecryptException` and the `key:generate` command. `Crypt` payloads are `base64(iv):base64(ciphertext)`, not authenticated and not Laravel-compatible. Separate from it, `SealedBox`, `SealedBoxKeyPair` and `SealedBoxMessage` are HPKE (RFC 9180) base mode for one suite.
+AES-256-CBC encryption with an HMAC-SHA256 tag for the Magic Framework: the `Crypt` facade (app-key and Vault-backed device-key modes), `EncryptionServiceProvider`, `MagicEncrypter`, `MagicDecryptException` and the `key:generate` command. `Crypt` writes `v2.base64(iv, ciphertext, tag)` and still reads `base64(iv):base64(ciphertext)`, which 1.1.0 and earlier wrote without a tag; neither is Laravel-compatible. Separate from it, `SealedBox`, `SealedBoxKeyPair` and `SealedBoxMessage` are HPKE (RFC 9180) base mode for one suite.
 
 **Version:** 1.1.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · **Requires:** `magic` ^1.0.0
 
@@ -52,19 +52,20 @@ Every feature, fix, or refactor goes through red-green-refactor: write a failing
 ## Testing
 
 - Every `setUp()` calls `MagicApp.reset()` and `Magic.flush()`; mock by contract inheritance, never mockito
-- `test/encryption/golden_payloads.dart` holds committed literals that pin the wire format; never recompute them from the code under test
+- `test/encryption/golden_payloads.dart` holds committed literals that pin both wire formats; never recompute them from the code under test
 - `Crypt` caches the device encrypter in a static field that `Magic.flush()` does not reset: call `Crypt.clearDeviceKey()` in `tearDown` after a device-key test
-- Do not assert that a wrong-key payload throws: about one in 256 unpads cleanly. Assert it never yields the plaintext
+- A wrong-key `v2.` payload always throws, so assert it. A wrong-key payload in the older format can open to garbage: assert it never yields the plaintext
 - Tests mirror `lib/src/` in `test/`; `test/cli/` asserts the CLI tree imports no UI toolkit and not the runtime barrel
 
 ## Key Gotchas
 
 | Mistake | Fix |
 |---------|-----|
-| Changing the cipher, padding, IV handling or payload shape | The format is shared with ciphertext written by Magic 0.0.41; a change orphans stored values. The golden tests exist to stop it |
+| Changing the cipher, padding, key derivation, IV handling or payload shape of either format | Both are on people's devices; a change orphans stored values. The golden tests exist to stop it. A new format gets a new prefix and the old ones stay readable |
+| Encrypting `v2.` with the key bytes themselves | Its keys are derived, so that a payload stripped of its tag and rewritten in the older format never gives its text back |
 | Making `key:generate` a `bootstrap_command` in `install.yaml` | It overwrites `APP_KEY` unconditionally and orphans stored ciphertext; running it stays the operator's call |
 | Importing Flutter or the runtime barrel from `lib/src/cli/` | The dowel dispatcher is a pure Dart process; the CLI tree imports `dart:` libraries and the dowel barrel only |
-| Claiming Laravel compatibility or authentication | The payload is not Laravel's and has no MAC |
+| Claiming Laravel compatibility, or authentication for every payload | The payload is not Laravel's, and one in the older format has no tag and can stand in for a `v2.` one |
 | Relative paths in `pubspec_overrides.yaml` | Use absolute ones; the file is never committed |
 
 ## Release

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Keep a value opaque at rest on the device.</strong><br/>
-  AES-256-CBC for Magic apps: the <code>Crypt</code> facade encrypts with your <code>APP_KEY</code> or with a per-device key kept in <code>Vault</code>, and <code>key:generate</code> writes the key. <code>Crypt</code> payloads are not authenticated and not Laravel-compatible. <code>SealedBox</code> opens a message another device or a browser sealed to a public key (HPKE, RFC 9180).
+  AES-256-CBC with an HMAC-SHA256 tag for Magic apps: the <code>Crypt</code> facade encrypts with your <code>APP_KEY</code> or with a per-device key kept in <code>Vault</code>, and <code>key:generate</code> writes the key. <code>Crypt</code> payloads are not Laravel-compatible. <code>SealedBox</code> opens a message another device or a browser sealed to a public key (HPKE, RFC 9180).
 </p>
 
 <p align="center">
@@ -72,8 +72,8 @@ void main() {
 
 | Member | Returns | Meaning |
 |--------|---------|---------|
-| `Crypt.encrypt(value)` | `String` | `base64(iv):base64(ciphertext)` with a fresh random IV, so one value never encrypts to the same payload twice. |
-| `Crypt.decrypt(payload)` | `String` | The plaintext. Throws `MagicDecryptException` for a malformed payload or one that does not decrypt under this key. |
+| `Crypt.encrypt(value)` | `String` | `v2.` and the base64 of the IV, the ciphertext and the tag, with a fresh random IV, so one value never encrypts to the same payload twice. |
+| `Crypt.decrypt(payload)` | `String` | The plaintext. Throws `MagicDecryptException` for a malformed payload, a wrong key or a changed one. Also reads the payloads 1.1.0 and earlier wrote, with the limits below. |
 
 Failure modes:
 
@@ -83,7 +83,8 @@ Failure modes:
 | `app.key` missing or empty | The first `Crypt` call throws an `Exception` that says the key is missing. Boot does not fail. |
 | `app.key` the wrong size | The first `Crypt` call throws an `Exception`: a raw key must be 32 bytes of UTF-8 (32 characters for ASCII), a `base64:` key must decode to 32 bytes. |
 | A payload of the wrong shape | `decrypt` throws `MagicDecryptException`. |
-| A payload from another key | Almost always `MagicDecryptException`; about one in 256 passes unpadding by chance and returns garbage text. |
+| A `v2.` payload from another key, or a changed one | `decrypt` throws `MagicDecryptException`. |
+| The same for a payload 1.1.0 or earlier wrote | Not certain: that format has no tag, so a changed one can open, and a wrong key can by a rare chance return garbage text. |
 
 ## Device key
 
@@ -135,13 +136,19 @@ void main() {
 }
 ```
 
-It is HPKE (RFC 9180) base mode, single-shot, with P-256, HKDF-SHA256 and AES-128-GCM, all of which WebCrypto has. The bytes are authenticated, the sender is not: whoever knows the public key can seal a message. It needs no provider and no key config, and it changes nothing about `Crypt`, whose payloads stay unauthenticated. The [documentation](https://anilcancakir.com/magic/docs/encryption/basics/sealed-box) has the failure modes and the limits.
+It is HPKE (RFC 9180) base mode, single-shot, with P-256, HKDF-SHA256 and AES-128-GCM, all of which WebCrypto has. The bytes are authenticated, the sender is not: whoever knows the public key can seal a message. It needs no provider and no key config, and it is separate from `Crypt`. The [documentation](https://anilcancakir.com/magic/docs/encryption/basics/sealed-box) has the failure modes and the limits.
 
 ## What `Crypt` does not give you
 
-The payload has no MAC. A value that decrypts is not thereby proven untampered: CBC is malleable, and a decryption failure reported back to whoever supplied the payload is a padding oracle. Use `Crypt` to keep a value opaque at rest, and verify anything whose integrity matters (a token, an amount, an identity) on the server that issued it. `APP_KEY` is read from the `.env` asset, so it ships inside every build: config-key mode hides a value from someone without your binary, not from someone who unpacks it, and a key a server also trusts must never live there. For a secret kept on one device, use device-key mode.
+A `v2.` payload opens only under its key and only unchanged. Three things stay outside that:
 
-The wire format is also not Laravel's. A Laravel payload is base64 of a JSON object with an HMAC; this one is `base64(iv):base64(ciphertext)`. The two cannot read each other's output. The format is fixed so ciphertext written by Magic 0.0.41 and earlier stays readable.
+- Payloads written by 1.1.0 and earlier, `base64(iv):base64(ciphertext)`, have no tag and still open, so someone who can replace a stored value can put one of those in the place of a `v2.` payload unnoticed. Encrypt a value again after you read it; once every value starts with `v2.`, refuse one that does not.
+- The payload names no slot and no time: a value copied over another one, or an older one put back, opens.
+- `APP_KEY` is read from the `.env` asset, so it ships inside every build: config-key mode hides a value from someone without your binary, not from someone who unpacks it, who can also seal a value of their own. A key a server also trusts must never live there. For a secret kept on one device, use device-key mode.
+
+So verify a token, an amount or an identity on the server that issued it, and never report a decryption failure back to whoever supplied the payload: for an older one that is a padding oracle.
+
+A version up to 1.1.0 cannot read a `v2.` payload and throws `MagicDecryptException`, so rolling an app back loses what the newer build wrote. The wire format is not Laravel's either: the two cannot read each other's output.
 
 ## For AI coding agents
 
@@ -153,7 +160,8 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Register `EncryptionServiceProvider` in `lib/config/app.dart` for `Crypt.encrypt` and `Crypt.decrypt` | It is not auto-registered, and without it the encrypter is never bound. |
 | Set `APP_KEY` with `dart run magic:dowel key:generate` and never commit it | A raw key of 32 bytes of UTF-8 (32 characters for ASCII) or a `base64:` key of 32 bytes is accepted; anything else fails on first use. |
 | Never run `key:generate` on an app with stored ciphertext | It replaces `APP_KEY`, and every `Crypt` value written under the old key becomes unreadable. |
-| Treat `Crypt` as confidentiality only | There is no MAC. Verify integrity server-side. |
+| Encrypt a value again after reading a payload without the `v2.` prefix | The format 1.1.0 and earlier wrote has no tag, so a change to it goes unnoticed. |
+| Verify a token, an amount or an identity on the server that issued it | The tag proves a value was sealed under this key, not that it is current or in its own place. |
 | Catch `MagicDecryptException` and do not echo it to the party that sent the payload | Distinguishable failures are what a padding oracle needs. |
 | Verify who sent a `SealedBox` message before acting on it | Base mode names no sender: whoever knows the public key can seal one. |
 | Guard against `''` before `Crypt.encrypt` | An empty string throws `RangeError`. |
@@ -162,7 +170,7 @@ Rules for an agent writing code against this package. Each one is a mistake that
 
 ## Dependencies
 
-`magic` for the container, the `Config` and `Vault` facades and the service provider base class; `pointycastle` for AES-CBC with PKCS7 padding and for the P-256, HKDF and AES-GCM under `SealedBox`; dowel to run `key:generate` through `dart run magic:dowel`. The `key:generate` command lives in `package:magic_encryption/cli.dart`, which imports no UI toolkit so the command line runs as a plain Dart process.
+`magic` for the container, the `Config` and `Vault` facades and the service provider base class; `pointycastle` for the AES-CBC, HMAC and HKDF under `Crypt` and for the P-256, HKDF and AES-GCM under `SealedBox`; dowel to run `key:generate` through `dart run magic:dowel`. The `key:generate` command lives in `package:magic_encryption/cli.dart`, which imports no UI toolkit so the command line runs as a plain Dart process.
 
 ## Links
 
