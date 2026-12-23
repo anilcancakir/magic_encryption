@@ -1,6 +1,6 @@
 name: magic_encryption
 description: "Encryption for Magic apps: AES-256-CBC through the Crypt facade, sealed boxes (HPKE) for a public key, and key:generate."
-version: 1.1.0
+version: 1.2.0
 homepage: https://anilcancakir.com/magic/encryption
 repository: https://github.com/anilcancakir/magic_encryption
 issue_tracker: https://github.com/anilcancakir/magic_encryption/issues
