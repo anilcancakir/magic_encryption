@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 ### Changed
 
 - **`Crypt` writes a new stored format, `v2.` and the base64 of the IV, the AES-256-CBC ciphertext and an HMAC-SHA256 tag.** The tag is checked before anything is decrypted. Payloads written by 1.1.0 and earlier still open, but 1.1.0 and earlier cannot read the new ones: rolling an app back loses what the newer build wrote. (`lib/src/encryption/magic_encrypter.dart`, `doc/guides/wire-format.md`)
