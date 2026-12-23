@@ -76,12 +76,12 @@ import 'package:magic_encryption/magic_encryption.dart';
 
 void main() {
   final String secret = Crypt.encrypt('hello');
-  print(secret); // base64(iv):base64(ciphertext)
+  print(secret); // v2. and one base64 string
   print(Crypt.decrypt(secret)); // hello
 }
 ```
 
-Run it after `Magic.init` has completed. The two lines print a payload of two base64 halves joined by a colon, then `hello`. A payload differs on every run, because each call draws a fresh IV.
+Run it after `Magic.init` has completed. The two lines print a payload of a payload that starts with `v2.`, then `hello`. A payload differs on every run, because each call draws a fresh IV.
 
 <a name="related-documentation"></a>
 ## Related Documentation
