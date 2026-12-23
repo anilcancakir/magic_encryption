@@ -78,6 +78,8 @@ String upgrade(String stored) {
 
 Use the one whose key wrote the value: an older payload read with the other key usually throws, but by the same rare chance it gives garbage, which would then replace the value.
 
+An upgraded value is only as trustworthy as the older payload was, because the tag covers whatever that payload opened to: fetch or enter a value whose integrity matters again instead of upgrading it.
+
 The other direction does not work: 1.1.0 and earlier throw `MagicDecryptException` for a `v2.` payload, so rolling an app back loses what the newer build wrote.
 
 <a name="not-covered"></a>

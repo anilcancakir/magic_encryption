@@ -4,9 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`Crypt` writes a new stored format, `v2.` and the base64 of the IV, the AES-256-CBC ciphertext and an HMAC-SHA256 tag.** The tag is checked before anything is decrypted. Payloads written by 1.1.0 and earlier still open, but 1.1.0 and earlier cannot read the new ones: rolling an app back loses what the newer build wrote. (`lib/src/encryption/magic_encrypter.dart`, `doc/guides/wire-format.md`)
+
 ### Fixed
 
-- **A wrong key or a changed payload always throws `MagicDecryptException` for the new `v2.` payloads.** `Crypt` payloads had no tag, so about one wrong key in 256 answered garbage text. Every new payload is `v2.` and the base64 of the IV, the AES-256-CBC ciphertext and an HMAC-SHA256 tag, which is checked before anything is decrypted. Payloads written by 1.1.0 and earlier still open and now throw when they decrypt to bytes that are not UTF-8. They have no tag, so a wrong key can by a rare chance still answer garbage there, and a stored value replaced by a payload in that format is not detected. 1.1.0 and earlier cannot read the new payloads: rolling an app back loses what the newer build wrote. The exception has one text for every cause, where it could quote the stored payload. (`lib/src/encryption/magic_encrypter.dart`, `doc/guides/wire-format.md`)
+- **A wrong key or a changed payload always throws `MagicDecryptException` for a `v2.` payload.** `Crypt` payloads had no tag, so about one wrong key in 256 answered garbage text. A payload written by 1.1.0 or earlier now throws when it decrypts to bytes that are not UTF-8. It has no tag, so a wrong key can by a rare chance still answer garbage there, and a stored value replaced by a payload in that format is not detected. The exception has one text for every cause, where it could quote the stored payload. (`lib/src/encryption/magic_encrypter.dart`)
 
 ## [1.1.0] - 2026-12-23
 

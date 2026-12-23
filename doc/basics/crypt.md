@@ -35,7 +35,7 @@ void main() {
 | Member | Returns | Meaning |
 |:-------|:--------|:--------|
 | `Crypt.encrypt(value)` | `String` | `v2.` and the base64 of the IV, the ciphertext and the tag. A fresh random IV per call, so the same value never produces the same payload twice. |
-| `Crypt.decrypt(payload)` | `String` | The plaintext, also of a payload 1.1.0 or earlier wrote. Throws `MagicDecryptException` when the payload is malformed, changed or from another key. |
+| `Crypt.decrypt(payload)` | `String` | The plaintext, also of a payload 1.1.0 or earlier wrote. Throws `MagicDecryptException` for a malformed payload, and for a changed `v2.` payload or a `v2.` payload from another key. |
 | `MagicDecryptException` | exception | `message` holds the reason; `toString()` prints `MagicDecryptException: <message>`. |
 
 The key is `app.key`, normally `APP_KEY` from `.env`. To encrypt with a key that lives on the device instead, see [Device Key](./device-key.md).
