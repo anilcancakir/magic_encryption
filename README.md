@@ -73,7 +73,7 @@ void main() {
 | Member | Returns | Meaning |
 |--------|---------|---------|
 | `Crypt.encrypt(value)` | `String` | `v2.` and the base64 of the IV, the ciphertext and the tag, with a fresh random IV, so one value never encrypts to the same payload twice. |
-| `Crypt.decrypt(payload)` | `String` | The plaintext. Throws `MagicDecryptException` for a malformed payload, a wrong key or a changed value. Also reads the payloads 1.1.0 and earlier wrote. |
+| `Crypt.decrypt(payload)` | `String` | The plaintext. Throws `MagicDecryptException` for a malformed payload, a wrong key or a changed one. Also reads the payloads 1.1.0 and earlier wrote, with the limits below. |
 
 Failure modes:
 
@@ -83,7 +83,7 @@ Failure modes:
 | `app.key` missing or empty | The first `Crypt` call throws an `Exception` that says the key is missing. Boot does not fail. |
 | `app.key` the wrong size | The first `Crypt` call throws an `Exception`: a raw key must be 32 bytes of UTF-8 (32 characters for ASCII), a `base64:` key must decode to 32 bytes. |
 | A payload of the wrong shape | `decrypt` throws `MagicDecryptException`. |
-| A payload from another key, or a changed one | `decrypt` throws `MagicDecryptException`. |
+| A `v2.` payload from another key, or a changed one | `decrypt` throws `MagicDecryptException`. |
 | The same for a payload 1.1.0 or earlier wrote | Not certain: that format has no tag, so a changed one can open, and a wrong key can by a rare chance return garbage text. |
 
 ## Device key

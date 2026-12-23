@@ -11,9 +11,9 @@ import '../encryption/magic_encrypter.dart';
 /// using the AES-256-CBC cipher and an HMAC-SHA256 tag. It proxies calls to the
 /// underlying [MagicEncrypter] service resolved from the container.
 ///
-/// > A wrong key or a changed payload throws `MagicDecryptException`. A payload
-/// > version 1.1.0 or earlier wrote still opens and has no tag; see
-/// > [MagicEncrypter] for what that leaves open.
+/// > For a payload written now, a wrong key or a change throws
+/// > `MagicDecryptException`. One that version 1.1.0 or earlier wrote still
+/// > opens and has no tag; see [MagicEncrypter] for what that leaves open.
 ///
 /// ## Config-Based Encryption
 ///

@@ -61,13 +61,22 @@ As long as the older format is read, it is also a way round the tag. Someone who
 ```dart
 import 'package:magic_encryption/magic_encryption.dart';
 
-/// The payload to store from now on: [stored] itself, or its `v2.` successor.
-Future<String> upgrade(String stored) async {
+/// The payload to store from now on, for a value under the device key.
+Future<String> upgradeWithDeviceKey(String stored) async {
   if (stored.startsWith('v2.')) return stored;
 
   return Crypt.encryptWithDeviceKey(await Crypt.decryptWithDeviceKey(stored));
 }
+
+/// The same for a value under the app key.
+String upgrade(String stored) {
+  if (stored.startsWith('v2.')) return stored;
+
+  return Crypt.encrypt(Crypt.decrypt(stored));
+}
 ```
+
+Use the one whose key wrote the value: an older payload read with the other key usually throws, but by the same rare chance it gives garbage, which would then replace the value.
 
 The other direction does not work: 1.1.0 and earlier throw `MagicDecryptException` for a `v2.` payload, so rolling an app back loses what the newer build wrote.
 

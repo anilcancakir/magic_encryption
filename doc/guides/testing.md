@@ -42,7 +42,7 @@ void main() {
 
 To test the provider itself, boot Magic with `'app': {'key': '...', 'providers': [(app) => EncryptionServiceProvider(app)]}`; `Magic.init` reads path_provider, so mock its channel in `setUpAll`.
 
-A payload from another key always throws `MagicDecryptException`, so a test can assert it. That does not hold for a committed payload in the format 1.1.0 and earlier wrote, which has no tag.
+A `v2.` payload from another key always throws `MagicDecryptException`, so a test can assert it. A payload in the format 1.1.0 and earlier wrote has no tag and can by a rare chance open to garbage: for one of those, assert that it never yields the plaintext.
 
 <a name="device-key-mode"></a>
 ## Device-Key Mode

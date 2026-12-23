@@ -135,9 +135,10 @@ class MagicEncrypter {
 
   /// Decrypt the given payload, in either format of the class docs.
   ///
-  /// Throws a [MagicDecryptException] for a malformed payload, a wrong key and
-  /// a changed value, with one text for all of them that repeats nothing of the
-  /// payload. See the class docs for what the older format cannot detect.
+  /// Throws a [MagicDecryptException] for a malformed payload, and for a `v2.`
+  /// one that was changed or sealed under another key, with one text for all of
+  /// them that repeats nothing of the payload. See the class docs for what the
+  /// older format cannot detect.
   String decrypt(String payload) {
     try {
       final decrypted = payload.startsWith(_prefix)

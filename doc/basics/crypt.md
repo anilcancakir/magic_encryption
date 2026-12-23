@@ -49,7 +49,7 @@ The key is `app.key`, normally `APP_KEY` from `.env`. To encrypt with a key that
 | `app.key` missing or empty | `boot()` succeeds. The first `Crypt` call throws an `Exception` saying the app key is missing. |
 | `app.key` of the wrong size | Throws an `Exception` on the first `Crypt` call, not at boot. A raw key must be 32 bytes of UTF-8 (32 characters for ASCII); a `base64:` key must decode to 32 bytes. |
 | A `base64:` key that is not valid base64 | Throws an `Exception` on the first `Crypt` call. |
-| A malformed payload, a changed one or one from another key | `decrypt` throws `MagicDecryptException` (`The payload is invalid.`). The text is the same for every cause and repeats nothing of the payload. |
+| A malformed payload, or a `v2.` one that was changed or is from another key | `decrypt` throws `MagicDecryptException` (`The payload is invalid.`). The text is the same for every cause and repeats nothing of the payload. |
 | A payload 1.1.0 or earlier wrote (`base64(iv):base64(ciphertext)`), changed or from another key | Usually the same exception. That format has no tag, so a changed payload can open to a changed text, and a wrong key can by a rare chance return garbage text. |
 | A payload this version wrote, read by 1.1.0 or earlier | The older version throws `MagicDecryptException`; rolling an app back loses what the newer build wrote. |
 
@@ -73,7 +73,7 @@ The app key is not a secret from someone who holds your app. `APP_KEY` is loaded
 | Calling `Crypt` before `Magic.init` completes | `await Magic.init(...)` first. |
 | Encrypting an empty string | Check for `''` first; it throws `RangeError`. |
 | Treating a successful decrypt as proof that a value is current | The tag covers one payload, not where or when it was stored. Verify on the server. |
-| Checking the result for U+FFFD to catch a wrong key | `decrypt` throws on its own; catch `MagicDecryptException`. |
+| Checking the result for U+FFFD to catch a wrong key | `decrypt` refuses bytes that are not UTF-8; catch `MagicDecryptException`. |
 | Showing `MagicDecryptException` to the party that sent the payload | Log it, answer with one generic error. |
 | Expecting Laravel to read the payload | The format is not Laravel's; see [Wire Format](../guides/wire-format.md). |
 | Sharing `APP_KEY` with a server so it can read or write payloads | The key ships inside the build, so it is not secret from anyone with the app. Exchange data through the transport. |

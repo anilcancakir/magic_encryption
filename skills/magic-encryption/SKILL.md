@@ -26,11 +26,11 @@ Requires Dart >=3.13, Flutter >=3.47 and `magic` ^1.0.0. The installer registers
 1. Register `EncryptionServiceProvider` in `providers` before calling `Crypt.encrypt` or `Crypt.decrypt`: it is not auto-registered, and the facade resolves the `encrypter` binding it creates in `boot()`. Call `Crypt` after `Magic.init` completes.
 2. Never call `Crypt.encrypt('')`. An empty string throws `RangeError`, because there is no block to pad. Guard the call.
 3. `Crypt` takes and returns a `String`. Encode a `Map` or `List` with `jsonEncode` before and `jsonDecode` after.
-4. Catch `MagicDecryptException` from `decrypt`: a malformed payload, a wrong key and a changed value all throw it, with one text that repeats nothing of the payload. Answer the party that sent the payload with one generic error.
+4. Catch `MagicDecryptException` from `decrypt`: for a `v2.` payload, a wrong key and any change throw it, and a malformed payload always does, with one text that repeats nothing of the payload. Answer the party that sent the payload with one generic error.
 5. A missing or wrong-size `app.key` does not fail boot. The first `Crypt` call throws an `Exception`. A raw key is 32 bytes of UTF-8 (32 characters for ASCII); a `base64:` key decodes to 32 bytes.
 6. The tag proves a payload was sealed under this key and is unchanged, not that it is the latest value or in its own place: an older payload put back opens. Verify a token, an amount or an identity on the server that issued it.
-7. A payload without the `v2.` prefix was written by 1.1.0 or earlier and has no tag. It still opens, but a changed one can open too, and so can one put in the place of a `v2.` payload. Encrypt the value again after reading it. 1.1.0 and earlier cannot read `v2.`, so rolling an app back loses what the newer build wrote.
-8. Do not check a decrypted text for U+FFFD to catch a wrong key; `decrypt` throws.
+7. A payload without the `v2.` prefix was written by 1.1.0 or earlier and has no tag. It still opens, but a changed one can open too, one can be put in the place of a `v2.` payload, and a wrong key can by a rare chance give garbage text, so a decrypt that did not throw is no key check there. Encrypt the value again, with the key that wrote it, after reading it. 1.1.0 and earlier cannot read `v2.`, so rolling an app back loses what the newer build wrote.
+8. Do not check a decrypted text for U+FFFD to catch a wrong key: `decrypt` refuses bytes that are not UTF-8.
 
 ## Key rules
 

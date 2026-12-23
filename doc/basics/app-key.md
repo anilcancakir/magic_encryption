@@ -45,7 +45,7 @@ The command lives in `package:magic_encryption/cli.dart` and runs as a plain Dar
 <a name="changing-the-key"></a>
 ## Changing the Key
 
-The payload carries no key id, so there is no rotation. A new `APP_KEY` cannot open anything written under the old one: every stored `Crypt` value becomes unreadable and throws `MagicDecryptException`. To migrate, decrypt with an encrypter built from the old key and encrypt again with the new one:
+The payload carries no key id, so there is no rotation. A new `APP_KEY` cannot open anything written under the old one: every stored `Crypt` value becomes unreadable. A `v2.` payload throws `MagicDecryptException`; one that 1.1.0 or earlier wrote has no tag and can by a rare chance give garbage text instead, so keep track of which values you migrated rather than trying the new key first. To migrate, decrypt with an encrypter built from the old key and encrypt again with the new one:
 
 ```dart
 import 'package:magic_encryption/magic_encryption.dart';
