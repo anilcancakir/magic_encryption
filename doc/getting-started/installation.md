@@ -81,7 +81,7 @@ void main() {
 }
 ```
 
-Run it after `Magic.init` has completed. The two lines print a payload of a payload that starts with `v2.`, then `hello`. A payload differs on every run, because each call draws a fresh IV.
+Run it after `Magic.init` has completed. The two lines print a payload that starts with `v2.`, then `hello`. A payload differs on every run, because each call draws a fresh IV.
 
 <a name="related-documentation"></a>
 ## Related Documentation
