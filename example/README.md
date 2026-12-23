@@ -1,6 +1,6 @@
 # magic_encryption example
 
-A Magic app with one text field and two buttons. `Encrypt` runs the text through `Crypt.encrypt` and shows the `base64(iv):base64(ciphertext)` payload; `Decrypt` runs that payload back through `Crypt.decrypt` and shows the plaintext, or the `MagicDecryptException` when you edit the payload first.
+A Magic app with one text field and two buttons. `Encrypt` runs the text through `Crypt.encrypt` and shows the `v2.` payload; `Decrypt` runs that payload back through `Crypt.decrypt` and shows the plaintext, or the `MagicDecryptException` when you edit the payload first.
 
 ```bash
 cd example

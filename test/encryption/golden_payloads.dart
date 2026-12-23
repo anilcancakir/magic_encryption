@@ -1,10 +1,13 @@
-/// Committed literals recorded once from the `encrypt` 5.0.3 implementation of
-/// `MagicEncrypter` (AES-256-CBC, PKCS7, key = raw UTF-8 bytes or the decoded
-/// `base64:` bytes, payload `base64(iv):base64(ciphertext)`).
+/// Committed literals of both payload formats.
+///
+/// [goldenLegacyCases] were recorded once from the `encrypt` 5.0.3
+/// implementation of `MagicEncrypter` (AES-256-CBC, PKCS7, key = raw UTF-8
+/// bytes or the decoded `base64:` bytes, payload
+/// `base64(iv):base64(ciphertext)`), the format every release up to 1.1.0
+/// wrote. [goldenCases] were computed with Node's `crypto` module.
 ///
 /// Never recompute these from the code under test: the point is that a later
-/// cipher backend has to reproduce the exact same bytes. The empty string is
-/// deliberately absent, since `encrypt('')` is a `RangeError` on this backend.
+/// cipher backend has to read and write the exact same bytes.
 library;
 
 /// A raw 32-character `app.key`; the UTF-8 bytes are the AES key.
@@ -31,14 +34,75 @@ class GoldenCase {
 
   final String plaintext;
 
-  /// The 16-byte IV, base64 encoded; also the first half of [payload].
+  /// The IV, base64 encoded; [payload] starts with it.
   final String iv;
 
-  /// `base64(iv):base64(ciphertext)`.
   final String payload;
 }
 
+/// `v2.` payloads: AES-256-CBC and HMAC-SHA256 under keys derived with
+/// HKDF-SHA256.
 const List<GoldenCase> goldenCases = [
+  GoldenCase(
+    name: 'raw key, 1 character',
+    key: goldenRawKey,
+    plaintext: 'a',
+    iv: r'EBceJSwzOkFIT1ZdZGtyeQ==',
+    payload: r'v2.EBceJSwzOkFIT1ZdZGtyeWsXmWojYGqmKjIUUtqRsHkc9RpvvcuTEreGoVlnWGKkFPGJxfzC9THSeSPbmU7koA==',
+  ),
+  GoldenCase(
+    name: 'raw key, 16 characters',
+    key: goldenRawKey,
+    plaintext: 'sixteen chars...',
+    iv: r'ICcuNTxDSlFYX2ZtdHuCiQ==',
+    payload: r'v2.ICcuNTxDSlFYX2ZtdHuCiWt75PCTKtZRkVpt8hWWwRWWV8sw83jX/Dy30AAAUPWPCliuDCe60eWJ2nPnS7LvruqZmkRVVspvkuYpDAQSamw=',
+  ),
+  GoldenCase(
+    name: 'raw key, multibyte UTF-8',
+    key: goldenRawKey,
+    plaintext: 'héllo wörld ✓ 日本語 🚀',
+    iv: r'MDc+RUxTWmFob3Z9hIuSmQ==',
+    payload: r'v2.MDc+RUxTWmFob3Z9hIuSmUyJeE7Mot8sBSCnTbRKR+ykZrVoKAyI0E/rRF7EO5nBYc4if5U5gZ0orKInwEIv/NYUBxpsokHpdjpqAFm7/NTBFwbNCRvdpmEdIqnVwFZT',
+  ),
+  GoldenCase(
+    name: 'base64 key, 1 character',
+    key: goldenBase64Key,
+    plaintext: 'a',
+    iv: r'QEdOVVxjanF4f4aNlJuiqQ==',
+    payload: r'v2.QEdOVVxjanF4f4aNlJuiqdALdJ/xm0bWWrVgzrRt4+cr3UmJO7w6xW8OPlLMM4NSg0yPx4BrXkRkGpPmnTi6DA==',
+  ),
+  GoldenCase(
+    name: 'base64 key, 16 characters',
+    key: goldenBase64Key,
+    plaintext: 'sixteen chars...',
+    iv: r'UFdeZWxzeoGIj5adpKuyuQ==',
+    payload: r'v2.UFdeZWxzeoGIj5adpKuyucwTmi2TNyvHBC8R0NyWUNr5GNCpYVmVVR3KRCTYyDh1HQvpiznaIjmLkB0c9+DASad1QM6rZ22wDIBR2WVkE34=',
+  ),
+  GoldenCase(
+    name: 'base64 key, multibyte UTF-8',
+    key: goldenBase64Key,
+    plaintext: 'héllo wörld ✓ 日本語 🚀',
+    iv: r'YGdudXyDipGYn6attLvCyQ==',
+    payload: r'v2.YGdudXyDipGYn6attLvCyXusQsi6RQZzfAzLF3V/N2lHpq/HXrJmZSov3X+RZE7UGlsrtHbH3z6Av+JXMvC28kNX43BxRofHA/MhRzwGbztvSjkzFw9AG2LYK5Xt7e8B',
+  ),
+];
+
+/// A device key and what `Crypt.encryptWithDeviceKey` of the released 1.1.0
+/// wrote under it.
+const String releasedDeviceKey = 'Qm7ZtR2xVb9LkD4sWn8HcJ5yPf3GaE6u';
+const String releasedDevicePlaintext =
+    'https://example.com/list?token=çok-gizli';
+const String releasedDevicePayload =
+    r'Jm1B8O/ly41rCAVMoXGoWw==:ifX9KqcoMv+XzeCH5hiJlt1Qo1eRvQ6Cgh4w5lR0DygfSjfcrsb4/Qaj4YLEkIoF';
+
+/// Written by 1.1.0 under another key, and unpadding cleanly under
+/// [goldenRawKey]: 1.1.0 answered garbage for both instead of throwing.
+const List<String> legacyWrongKeyPayloads = [
+  r'67VIgvNZ7xBXtXL1NftvQA==:8RqCg3SQqF3PDV+X9LtXIA==',
+  r'DD1W5GiKG81VG+H4j8na2A==:XN3esFx40hFcQChfbGmtmQ==',
+];
+
+const List<GoldenCase> goldenLegacyCases = [
   GoldenCase(
     name: 'raw key, 1 character',
     key: goldenRawKey,

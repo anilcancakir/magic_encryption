@@ -38,7 +38,7 @@ void main() {
       // MagicEncrypter is internal but usually exported for typing.
       // Let's check Crypt usage.
       final encrypted = Crypt.encrypt('foo');
-      expect(encrypted, contains(':'));
+      expect(encrypted, startsWith('v2.'));
     });
 
     test('throws if key is missing when accessing', () async {

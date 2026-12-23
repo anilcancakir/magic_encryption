@@ -7,7 +7,7 @@ when_to_use: "Use when code imports package:magic_encryption or touches Crypt, E
 
 # magic_encryption
 
-AES-256-CBC for a Magic app. The `Crypt` facade encrypts a `String` with the configured `app.key` (`encrypt`, `decrypt`, synchronous) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`, async). `EncryptionServiceProvider` binds the cipher; `key:generate` writes `APP_KEY`. The payload is `base64(iv):base64(ciphertext)`, carries no MAC and is not Laravel's format. `SealedBox` is separate from all of that: it opens a message that another device or a browser sealed to a public key.
+AES-256-CBC with an HMAC-SHA256 tag for a Magic app. The `Crypt` facade encrypts a `String` with the configured `app.key` (`encrypt`, `decrypt`, synchronous) or with a per-device key kept in `Vault` (`encryptWithDeviceKey`, `decryptWithDeviceKey`, async). `EncryptionServiceProvider` binds the cipher; `key:generate` writes `APP_KEY`. The payload starts with `v2.` and is not Laravel's format. `SealedBox` is separate from all of that: it opens a message that another device or a browser sealed to a public key.
 
 This skill covers `magic_encryption` only. The Magic framework itself (container, facades, `Vault`, config) is the `magic-framework` skill.
 
@@ -26,10 +26,11 @@ Requires Dart >=3.13, Flutter >=3.47 and `magic` ^1.0.0. The installer registers
 1. Register `EncryptionServiceProvider` in `providers` before calling `Crypt.encrypt` or `Crypt.decrypt`: it is not auto-registered, and the facade resolves the `encrypter` binding it creates in `boot()`. Call `Crypt` after `Magic.init` completes.
 2. Never call `Crypt.encrypt('')`. An empty string throws `RangeError`, because there is no block to pad. Guard the call.
 3. `Crypt` takes and returns a `String`. Encode a `Map` or `List` with `jsonEncode` before and `jsonDecode` after.
-4. Catch `MagicDecryptException` from `decrypt` and answer the party that sent the payload with one generic error. Different failures shown to a sender are what a padding oracle is built from.
+4. Catch `MagicDecryptException` from `decrypt`: a malformed payload, a wrong key and a changed value all throw it, with one text that repeats nothing of the payload. Answer the party that sent the payload with one generic error.
 5. A missing or wrong-size `app.key` does not fail boot. The first `Crypt` call throws an `Exception`. A raw key is 32 bytes of UTF-8 (32 characters for ASCII); a `base64:` key decodes to 32 bytes.
-6. Treat `Crypt` as confidentiality at rest and nothing more. There is no MAC, so a payload that decrypts is not proven untampered, and CBC is malleable. Verify a token, an amount or an identity on the server that issued it.
-7. A payload from the wrong key almost always throws `MagicDecryptException`, but about one in 256 unpads cleanly and returns garbage text. Do not use a decrypt that did not throw as a key check.
+6. The tag proves a payload was sealed under this key and is unchanged, not that it is the latest value or in its own place: an older payload put back opens. Verify a token, an amount or an identity on the server that issued it.
+7. A payload without the `v2.` prefix was written by 1.1.0 or earlier and has no tag. It still opens, but a changed one can open too, and so can one put in the place of a `v2.` payload. Encrypt the value again after reading it. 1.1.0 and earlier cannot read `v2.`, so rolling an app back loses what the newer build wrote.
+8. Do not check a decrypted text for U+FFFD to catch a wrong key; `decrypt` throws.
 
 ## Key rules
 
@@ -53,7 +54,7 @@ HPKE (RFC 9180) base mode, single-shot, one suite: DHKEM(P-256, HKDF-SHA256) `0x
 
 ## Wire format
 
-AES-256 in CBC mode, PKCS7 padding, key bytes either the UTF-8 bytes of a raw string (32 bytes, 32 characters for ASCII) or the 32 decoded bytes of a `base64:` key, a random 16-byte IV per call, UTF-8 plaintext, payload `base64(iv):base64(ciphertext)`. It is the format Magic 0.0.41 and earlier wrote, so it never changes. It is not Laravel's JSON-with-HMAC payload: neither side reads the other's. `MagicEncrypter.encrypt` has an `iv:` parameter for tests only.
+`v2.` and the base64 of a random 16-byte IV, the ciphertext and a 32-byte tag. The ciphertext is AES-256-CBC with PKCS7 padding over the UTF-8 plaintext; the tag is HMAC-SHA256 over `v2.`, the IV and the ciphertext. Both keys come from the 32 key bytes (the UTF-8 bytes of a raw string, or the decoded bytes of a `base64:` key) through HKDF-SHA256. Versions up to 1.1.0 wrote `base64(iv):base64(ciphertext)` with the key bytes as the AES key and no tag; `decrypt` still reads it and nothing writes it. Neither is Laravel's JSON payload: neither side reads the other's. `MagicEncrypter.encrypt` has an `iv:` parameter for tests only.
 
 ## Recipes
 
@@ -113,4 +114,4 @@ String? receive(SealedBoxKeyPair keyPair, Uint8List enc, Uint8List ciphertext) {
 
 ## Testing
 
-No mocking library is needed. In `setUp()` call `MagicApp.reset()` and `Magic.flush()`, then bind a cipher with `Magic.singleton('encrypter', () => MagicEncrypter('0123456789abcdef0123456789abcdef'))` for config-key mode, or `Vault.fake()` for device-key mode. `Crypt` caches the device encrypter in a static field that `Magic.flush()` does not reset, so call `await Crypt.clearDeviceKey()` in `tearDown()`. Do not assert that a wrong-key payload throws, since about one in 256 does not; assert it never yields the plaintext. Pin the IV with `encrypt(value, iv: Uint8List(16))` to assert an exact payload.
+No mocking library is needed. In `setUp()` call `MagicApp.reset()` and `Magic.flush()`, then bind a cipher with `Magic.singleton('encrypter', () => MagicEncrypter('0123456789abcdef0123456789abcdef'))` for config-key mode, or `Vault.fake()` for device-key mode. `Crypt` caches the device encrypter in a static field that `Magic.flush()` does not reset, so call `await Crypt.clearDeviceKey()` in `tearDown()`. A payload from another key always throws `MagicDecryptException`, so assert that. Pin the IV with `encrypt(value, iv: Uint8List(16))` to assert an exact payload.

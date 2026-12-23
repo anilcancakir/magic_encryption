@@ -1,16 +1,40 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/magic.dart';
 import 'package:magic_encryption/magic_encryption.dart';
 
 import 'golden_payloads.dart';
 
-/// Pins the wire format byte for byte, so a change of cipher backend cannot
-/// silently orphan `e:` ciphertext already written to disk.
+/// Pins both wire formats byte for byte, so a change of cipher backend cannot
+/// silently orphan ciphertext already written to disk.
 ///
 /// Every payload here is a committed literal from `golden_payloads.dart`; none
 /// is recomputed from the code under test.
 void main() {
+  group('payloads written before the v2 format still open', () {
+    for (final golden in goldenLegacyCases) {
+      test(golden.name, () {
+        final encrypter = MagicEncrypter.fromAppKey(golden.key);
+
+        expect(encrypter.decrypt(golden.payload), golden.plaintext);
+      });
+    }
+
+    test('a value the released version sealed with the device key', () async {
+      MagicApp.reset();
+      Magic.flush();
+      Vault.fake();
+      addTearDown(Crypt.clearDeviceKey);
+      await Vault.put('magic:device_encryption_key', releasedDeviceKey);
+
+      expect(
+        await Crypt.decryptWithDeviceKey(releasedDevicePayload),
+        releasedDevicePlaintext,
+      );
+    });
+  });
+
   group('golden payloads', () {
     for (final golden in goldenCases) {
       group(golden.name, () {
@@ -39,8 +63,7 @@ void main() {
       final first = encrypter.encrypt('same');
       final second = encrypter.encrypt('same');
 
-      expect(first, isNot(second));
-      expect(base64.decode(first.split(':').first), hasLength(16));
+      expect(first.substring(0, 24), isNot(second.substring(0, 24)));
     });
 
     test('refuses the empty string with a RangeError', () {

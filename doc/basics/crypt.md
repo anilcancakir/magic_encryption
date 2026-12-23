@@ -34,8 +34,8 @@ void main() {
 
 | Member | Returns | Meaning |
 |:-------|:--------|:--------|
-| `Crypt.encrypt(value)` | `String` | `base64(iv):base64(ciphertext)`. A fresh random IV per call, so the same value never produces the same payload twice. |
-| `Crypt.decrypt(payload)` | `String` | The plaintext. Throws `MagicDecryptException` when the payload is malformed or does not decrypt under the key. |
+| `Crypt.encrypt(value)` | `String` | `v2.` and the base64 of the IV, the ciphertext and the tag. A fresh random IV per call, so the same value never produces the same payload twice. |
+| `Crypt.decrypt(payload)` | `String` | The plaintext, also of a payload 1.1.0 or earlier wrote. Throws `MagicDecryptException` when the payload is malformed, changed or from another key. |
 | `MagicDecryptException` | exception | `message` holds the reason; `toString()` prints `MagicDecryptException: <message>`. |
 
 The key is `app.key`, normally `APP_KEY` from `.env`. To encrypt with a key that lives on the device instead, see [Device Key](./device-key.md).
@@ -49,17 +49,18 @@ The key is `app.key`, normally `APP_KEY` from `.env`. To encrypt with a key that
 | `app.key` missing or empty | `boot()` succeeds. The first `Crypt` call throws an `Exception` saying the app key is missing. |
 | `app.key` of the wrong size | Throws an `Exception` on the first `Crypt` call, not at boot. A raw key must be 32 bytes of UTF-8 (32 characters for ASCII); a `base64:` key must decode to 32 bytes. |
 | A `base64:` key that is not valid base64 | Throws an `Exception` on the first `Crypt` call. |
-| A payload without exactly one `:` | `decrypt` throws `MagicDecryptException` (`Invalid payload format`). |
-| A payload with a bad IV, partial block or broken padding | `decrypt` throws `MagicDecryptException` (`Decryption failed: ...`). |
-| A payload from another key | Almost always `MagicDecryptException`. Roughly one in 256 happens to unpad cleanly and returns garbage text instead of throwing. |
-| Decrypted bytes that are not valid UTF-8 | Decode to U+FFFD replacement characters rather than throwing. |
+| A malformed payload, a changed one or one from another key | `decrypt` throws `MagicDecryptException` (`The payload is invalid.`). The text is the same for every cause and repeats nothing of the payload. |
+| A payload 1.1.0 or earlier wrote (`base64(iv):base64(ciphertext)`), changed or from another key | Usually the same exception. That format has no tag, so a changed payload can open to a changed text, and a wrong key can by a rare chance return garbage text. |
+| A payload this version wrote, read by 1.1.0 or earlier | The older version throws `MagicDecryptException`; rolling an app back loses what the newer build wrote. |
 
 <a name="what-it-does-not-guarantee"></a>
 ## What It Does Not Guarantee
 
-The payload has no MAC. A value that decrypts is not thereby proven untampered: CBC is malleable, so someone who can edit a stored payload can flip bits of the first plaintext block and decryption still succeeds. A decryption failure shown to whoever supplied the payload is a padding oracle.
+A `v2.` payload that opens was sealed under this key and is unchanged. It is not proven to be the latest value or the one that belongs in that place: an older payload put back, or one copied from another entry of your storage, opens too.
 
-Use `Crypt` to keep a value opaque at rest on the device. Verify anything whose integrity matters (a token, an amount, an identity) on the server that issued it. See [Wire Format](../guides/wire-format.md) for the exact format.
+Payloads written by 1.1.0 and earlier have no tag and still open, so nothing stops someone who can write to the storage from putting one in the place of a `v2.` payload. See [Moving Off the Older Format](../guides/wire-format.md#older-format) for how to close that.
+
+Use `Crypt` to keep a value opaque at rest on the device. Verify a token, an amount or an identity on the server that issued it.
 
 The app key is not a secret from someone who holds your app. `APP_KEY` is loaded from the `.env` asset, so it ships inside every build, and anyone who unpacks the build can read it. Config-key mode hides a value from people without the binary. Never put a key that a server also trusts in `APP_KEY`; for a secret kept on one device, prefer [Device Key](./device-key.md).
 
@@ -71,7 +72,8 @@ The app key is not a secret from someone who holds your app. `APP_KEY` is loaded
 | Calling `Crypt` before `EncryptionServiceProvider` is registered | Add it to `providers` in `lib/config/app.dart`; it is not auto-registered. |
 | Calling `Crypt` before `Magic.init` completes | `await Magic.init(...)` first. |
 | Encrypting an empty string | Check for `''` first; it throws `RangeError`. |
-| Treating a successful decrypt as proof of integrity | There is no MAC. Verify integrity on the server. |
+| Treating a successful decrypt as proof that a value is current | The tag covers one payload, not where or when it was stored. Verify on the server. |
+| Checking the result for U+FFFD to catch a wrong key | `decrypt` throws on its own; catch `MagicDecryptException`. |
 | Showing `MagicDecryptException` to the party that sent the payload | Log it, answer with one generic error. |
 | Expecting Laravel to read the payload | The format is not Laravel's; see [Wire Format](../guides/wire-format.md). |
 | Sharing `APP_KEY` with a server so it can read or write payloads | The key ships inside the build, so it is not secret from anyone with the app. Exchange data through the transport. |
