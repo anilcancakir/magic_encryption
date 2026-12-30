@@ -19,7 +19,7 @@ dart run magic:dowel plugin:install magic_encryption
 dart run magic:dowel key:generate
 ```
 
-Requires Dart >=3.13, Flutter >=3.47 and `magic` ^1.0.0. The installer registers `EncryptionServiceProvider` in `lib/config/app.dart` and publishes no config, because `magic:install` already wires `'key': env('APP_KEY')`. It never runs `key:generate`. Import only the barrel: `package:magic_encryption/magic_encryption.dart`.
+Requires Dart >=3.13, Flutter >=3.47 and `magic` >=1.0.0 <3.0.0. The installer registers `EncryptionServiceProvider` in `lib/config/app.dart` and publishes no config, because `magic:install` already wires `'key': env('APP_KEY')`. It never runs `key:generate`. Import only the barrel: `package:magic_encryption/magic_encryption.dart`.
 
 ## Crypt rules
 
