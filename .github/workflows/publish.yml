@@ -72,10 +72,19 @@ jobs:
       # here, before the irreversible publish. A repository URL that does not
       # match the default branch's pubspec.yaml costs the 10 points of "valid
       # pubspec"; an unreachable homepage or documentation URL only warns.
-      - name: Require full pub.dev points (pana)
+      #
+      # One loss is accepted: the crypto of `pointycastle`
+      # is not WebAssembly compatible, which halves the platform points of
+      # every package on it. Go back to `--exit-code-threshold 0` when it is.
+      - name: Require full pub.dev points except WebAssembly (pana)
         run: |
           dart pub global activate pana 0.23.20
-          dart pub global run pana --no-warning --exit-code-threshold 0 .
+          dart pub global run pana --no-warning --json . > "$RUNNER_TEMP/pana.json"
+          jq -r '.report.sections[] | "\(.id): \(.grantedPoints)/\(.maxPoints)\n\(.summary)"' "$RUNNER_TEMP/pana.json"
+          jq -e '.report.sections | length > 0 and all(
+            .grantedPoints == .maxPoints or
+            (.id == "platform" and .grantedPoints == 10 and (.summary | contains("not WASM-compatible")))
+          )' "$RUNNER_TEMP/pana.json"
 
       # Runs before the irreversible publish: a tag without a `## [<version>]`
       # section in CHANGELOG.md stops here instead of shipping a version with
